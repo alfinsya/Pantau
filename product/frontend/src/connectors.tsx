@@ -35,11 +35,13 @@ export function SourceStudio({
   admin,
   global = false,
   onChanged,
+  onOpenDataset,
 }: {
   project: string;
   admin: boolean;
   global?: boolean;
   onChanged: () => void;
+  onOpenDataset?: (id: string) => void;
 }) {
   const [connectors, C] = useState<Connector[]>([]),
     [sources, S] = useState<Source[]>([]),
@@ -47,7 +49,9 @@ export function SourceStudio({
     [notice, N] = useState(""),
     [busy, B] = useState(false),
     [version, V] = useState(0),
-    [editing, Editing] = useState("");
+    [editing, Editing] = useState(""),
+    [sourceLoading, SourceLoading] = useState(false),
+    [sourceFailed, SourceFailed] = useState(false);
   const [name, Name] = useState(""),
     [kind, K] = useState("rest"),
     [config, Config] = useState(
@@ -87,7 +91,9 @@ export function SourceStudio({
   useEffect(() => {
     S([]);
     J([]);
-    if (!project || global) return;
+    if (!project || global) { SourceLoading(false); return; }
+    SourceLoading(true);
+    SourceFailed(false);
     const c = new AbortController();
     Promise.all([
       api<Source[]>(`/v1/projects/${project}/connector-sources`, {
@@ -98,10 +104,14 @@ export function SourceStudio({
       .then(([s, j]) => {
         S(s);
         J(j);
+        SourceLoading(false);
       })
       .catch((e) => {
-        if (!c.signal.aborted)
+        if (!c.signal.aborted) {
+          SourceLoading(false);
+          SourceFailed(true);
           N(e instanceof ApiError ? e.message : "Gagal memuat sumber.");
+        }
       });
     return () => c.abort();
   }, [project, version, global]);
@@ -462,6 +472,11 @@ export function SourceStudio({
         </>
       ) : (
         <>
+          <div className="source-overview" aria-label="Status sumber proyek">
+            <div><span>Sumber proyek</span><strong>{sourceLoading ? "?" : !project || sourceFailed ? "?" : sources.length}</strong><small>Terdaftar di proyek ini</small></div>
+            <div><span>Sumber aktif</span><strong>{sourceLoading ? "?" : !project || sourceFailed ? "?" : sources.filter(item => item.configuration.enabled).length}</strong><small>Status konfigurasi, bukan hasil koneksi</small></div>
+            <div><span>Dalam antrean</span><strong>{sourceLoading ? "?" : !project || sourceFailed ? "?" : jobs.filter(item => ["queued", "running", "retrying"].includes(item.status)).length}</strong><small>Pekerjaan belum selesai</small></div>
+          </div>
           <section className="v2-card v2-source-setup">
             <h2>Social Listening & Data Sources</h2>
             <p>Hubungkan sumber yang sudah diaktifkan Admin, lalu jalankan sinkronisasi. Untuk Hacker News, keyword pencarian diatur pada connector global; filter tambahan di bawah diterapkan pada record yang diterima. Hasil yang tersimpan menjadi dataset proyek dan dapat dipilih di Sentiment &amp; Mentions.</p>
@@ -542,7 +557,7 @@ export function SourceStudio({
           </section>
           <section className="v2-card">
             <h2>Sumber terhubung</h2>
-            {!sources.length && <p className="v2-empty-state">Belum ada sumber terhubung. Pilih connector dan hubungkan ke proyek untuk mulai mengumpulkan data.</p>}
+            {!sourceLoading && !sourceFailed && !sources.length && <p className="v2-empty-state">Belum ada sumber terhubung. Pilih connector dan hubungkan ke proyek untuk mulai mengumpulkan data.</p>}
             {sources.map((s) => (
               <article className="v2-source-item" key={s.id}>
                 <h3>{s.name}</h3>
@@ -553,7 +568,8 @@ export function SourceStudio({
                     : "Manual"}
                 </p>
                 <p>Sinkronisasi terakhir: {s.configuration.last_sync ? new Date(s.configuration.last_sync).toLocaleString("id-ID") : "Belum ada"}. Berikutnya: {s.configuration.next_due ? new Date(s.configuration.next_due).toLocaleString("id-ID") : "Belum dijadwalkan"}.</p>
-                {s.configuration.dataset_id && <p>Dataset hasil: {s.configuration.dataset_id}. Pilih dataset ini pada Sentiment &amp; Mentions.</p>}
+                {s.configuration.keywords?.length > 0 && <p>Filter keyword: {s.configuration.keywords.join(", ")}</p>}
+                {s.configuration.dataset_id && <button className="secondary-button" onClick={() => onOpenDataset?.(s.configuration.dataset_id!)}>Buka hasil di Sentiment &amp; Mentions</button>}
                 <div className="v2-actions">
                   <button
                     className="primary-button"

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Radar,
@@ -12,6 +12,15 @@ import {
   ShieldCheck,
   Users,
   Settings,
+  Plus,
+  ArrowUpRight,
+  LayoutGrid,
+  FolderKanban,
+  Workflow,
+  Sparkles,
+  PanelsTopLeft,
+  CircleUserRound,
+  X,
 } from "lucide-react";
 import { api, ApiError, type Identity, type Workspace } from "./api";
 import type { Summary } from "./v2_charts";
@@ -207,10 +216,16 @@ const adminSections = [
   ["admin-ai", "AI Model Settings", BrainCircuit],
   ["admin-activity", "Activity Logs", ShieldCheck],
 ] as const;
-const sectionGroups: Record<string, string> = {
-  overview: "Ruang kerja", sources: "Pengumpulan data", prepare: "Analisis",
-  dashboards: "Publikasi & pemantauan", insight: "Intelligence", profile: "Akun",
-};
+const navigationGroups = [
+  { label: "Workspace", icon: LayoutGrid, items: ["overview", "projects"] },
+  { label: "Data management", icon: Database, items: ["sources", "datasets", "prepare", "pipelines"] },
+  { label: "Social intelligence", icon: Radar, items: ["listening", "sentiment"] },
+  { label: "Analytics studio", icon: ChartNoAxesCombined, items: ["analytics", "eda", "geography", "visualizations", "scenarios"] },
+  { label: "Machine learning", icon: BrainCircuit, items: ["ml"] },
+  { label: "AI intelligence", icon: Sparkles, items: ["assistant", "insight"] },
+  { label: "Publication", icon: PanelsTopLeft, items: ["dashboards", "reports", "alerts"] },
+  { label: "Settings", icon: Settings, items: ["profile"] },
+] as const;
 const sectionDescriptions: Record<string, string> = {
   overview: "Lihat gambaran data dan perkembangan percakapan Anda.",
   projects: "Atur ruang kerja, proyek, dan akses tim Anda.",
@@ -239,8 +254,11 @@ export function V2App({
     [dataset, D] = useState(""),
     [page, Page] = useState(1),
     [query, Q] = useState(""),
+    [datasetFind, DatasetFind] = useState(""),
+    [projectFind, ProjectFind] = useState(""),
     [search, S] = useState(""),
     [sentiment, T] = useState(""),
+    [socialDrill, SocialDrill] = useState<{label: string; sequence: number}>({label: "", sequence: 0}),
     [mobile, M] = useState(false),
     [notice, Notice] = useState(""),
     [busy, B] = useState(false);
@@ -250,6 +268,7 @@ export function V2App({
     [userPage, UP] = useState(1),
     [theme, Theme] = useState("light"),
     [collapsed, Collapse] = useState(false);
+  const [openGroup, OpenGroup] = useState<string | null>(null);
   const preferences = useRemote<{ theme: string }>("/v1/auth/preferences");
   useEffect(() => {
     if (preferences.data) Theme(preferences.data.theme);
@@ -313,7 +332,7 @@ export function V2App({
     nonce,
   );
   const runs = useRemote<Run[]>(
-    project && ["ml", "dashboards"].includes(section)
+    project && ["overview", "ml", "dashboards"].includes(section)
       ? `/v1/projects/${project}/ml-runs`
       : "",
     nonce + mlNonce,
@@ -323,7 +342,7 @@ export function V2App({
     nonce,
   );
   const boards = useRemote<Dashboard[]>(
-    project && section === "dashboards"
+    project && ["overview", "dashboards"].includes(section)
       ? `/v1/projects/${project}/dashboards`
       : "",
     nonce,
@@ -493,6 +512,7 @@ export function V2App({
     ST(null);
     Page(1);
     Insight("");
+    SocialDrill({label: "", sequence: 0});
     RecordSort("");
     RecordFilter(null);
     RecordField("");
@@ -569,54 +589,67 @@ export function V2App({
     link.click();
     URL.revokeObjectURL(url);
   }
+  function goTo(target: string, extras?: Record<string, string>) {
+    const params = new URLSearchParams();
+    if (workspace) params.set("workspace", workspace);
+    if (project) params.set("project", project);
+    if (dataset && !extras?.dashboard) params.set("dataset", dataset);
+    for (const [key, value] of Object.entries(extras ?? {})) params.set(key, value);
+    navigate(`/app/v2/${target}${params.size ? `?${params}` : ""}`);
+    M(false);
+    Notice("");
+  }
   const nav = (
     <>
-      <button className="v2-sidebar-close" aria-label="Tutup navigasi" onClick={() => M(false)}>×</button>
-      <div className="v2-brand">
-        <Radar size={25} /> pantau.
-      </div>
-      <small className="v2-tagline">DATA ANALYTICS & INTELLIGENCE</small>
+      <button className="v2-sidebar-close" aria-label="Tutup navigasi" onClick={() => M(false)}><X size={20} /></button>
+      <div className="v2-brand"><span className="v2-brand-mark"><Radar size={21} /></span><span className="v2-brand-copy"><span className="v2-brand-name">pantau<span className="v2-brand-period">.</span></span><small>INTELLIGENCE PLATFORM</small></span></div>
+      <div className="v2-sidebar-context"><span className="v2-context-icon"><FolderKanban size={17} /></span><span><small>RUANG KERJA</small><strong>{spaces.data?.find((space) => space.id === workspace)?.name || "Pilih workspace"}</strong></span></div>
+      <p className="v2-sidebar-label">NAVIGASI</p>
       <nav aria-label="Navigasi Pantau V2">
-        {sections.map(([id, label, Icon]) => (
-          <Fragment key={id}>
-          {sectionGroups[id] && <p className="v2-nav-title">{sectionGroups[id]}</p>}
-          <button
-            className={section === id ? "active" : ""}
-            aria-current={section === id ? "page" : undefined}
-            onClick={() => {
-              navigate("/app/v2/" + id);
-              M(false);
-              Notice("");
-            }}
-          >
-            <Icon size={17} />
-            {label}
-          </button>
-          </Fragment>
+        {navigationGroups.map((group) => (
+          <div className="v2-nav-group" key={group.label}
+            onPointerEnter={(event) => { if (event.pointerType === "mouse") OpenGroup(group.label); }}
+            onPointerLeave={(event) => { if (event.pointerType === "mouse") OpenGroup((current) => current === group.label ? null : current); }}
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) OpenGroup((current) => current === group.label ? null : current); }}
+            onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.querySelector<HTMLButtonElement>(".v2-nav-group-toggle")?.focus(); OpenGroup(null); } }}>
+            <button className={`v2-nav-group-toggle${(group.items as readonly string[]).includes(section) ? " current-group" : ""}`}
+              aria-expanded={openGroup === group.label}
+              onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) OpenGroup(group.label); }}
+              onClick={() => OpenGroup((current) => current === group.label ? null : group.label)}>
+              <group.icon size={18} strokeWidth={1.8} aria-hidden="true" /><span>{group.label}</span>
+            </button>
+            {openGroup === group.label && <div className="v2-submenu">{group.items.map((item) => {
+              const entry = sections.find(([id]) => id === item);
+              if (!entry) return null;
+              const [id, label, Icon] = entry;
+              return <button key={id} className={section === id ? "active" : ""}
+                aria-current={section === id ? "page" : undefined} onClick={() => goTo(id)}>
+                <Icon size={17} />{label}
+              </button>;
+            })}</div>}
+          </div>
         ))}
         {identity.application_role === "ADMIN" && (
-          <>
-            <p className="v2-nav-title">ADMINISTRATION</p>
-            {adminSections.map(([id, label, Icon]) => (
-              <button
-                key={id}
-                className={section === id ? "active" : ""}
-                onClick={() => {
-                  navigate("/app/v2/" + id);
-                  M(false);
-                  Notice("");
-                }}
-              >
-                <Icon size={17} />
-                {label}
+          <div className="v2-nav-group"
+            onPointerEnter={(event) => { if (event.pointerType === "mouse") OpenGroup("Administration"); }}
+            onPointerLeave={(event) => { if (event.pointerType === "mouse") OpenGroup((current) => current === "Administration" ? null : current); }}
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) OpenGroup((current) => current === "Administration" ? null : current); }}
+            onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.querySelector<HTMLButtonElement>(".v2-nav-group-toggle")?.focus(); OpenGroup(null); } }}>
+            <button className={`v2-nav-group-toggle${section.startsWith("admin") ? " current-group" : ""}`}
+              aria-expanded={openGroup === "Administration"}
+              onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) OpenGroup("Administration"); }}
+              onClick={() => OpenGroup((current) => current === "Administration" ? null : "Administration")}>
+              <ShieldCheck size={18} strokeWidth={1.8} aria-hidden="true" /><span>Administration</span>
+            </button>
+            {openGroup === "Administration" && <div className="v2-submenu">{adminSections.map(([id, label, Icon]) => (
+              <button key={id} className={section === id ? "active" : ""} aria-current={section === id ? "page" : undefined} onClick={() => goTo(id)}>
+                <Icon size={17} />{label}
               </button>
-            ))}
-          </>
+            ))}</div>}
+          </div>
         )}
       </nav>
-      <a className="v2-legacy" href="/app/projects">
-        Impor mention, snapshot & laporan
-      </a>
+      <div className="v2-sidebar-footer"><a className="v2-legacy" href="/app/projects"><Workflow size={16} aria-hidden="true" /><span>Modul klasik<small>Mention, snapshot & laporan</small></span></a><div className="v2-sidebar-profile"><CircleUserRound size={18} aria-hidden="true" /><span><strong>{identity.display_name}</strong><small>{identity.application_role === "ADMIN" ? "Administrator" : "Anggota workspace"}</small></span></div></div>
     </>
   );
   const title =
@@ -686,7 +719,7 @@ export function V2App({
         <main className="v2-content">
           <div className="v2-heading">
             <div>
-              <span className="eyebrow dark">PANTAU V2</span>
+              <span className="eyebrow dark">WORKSPACE / {title.toUpperCase()}</span>
               <h1>{title}</h1>
               <p>{sectionDescriptions[section] ?? "Kelola dan jelajahi informasi pada proyek Anda."}</p>
             </div>
@@ -788,6 +821,48 @@ export function V2App({
                   {projects.data?.find((p) => p.id === project)?.timezone}
                 </p>
               )}
+              {section === "overview" && (
+                <div className="v2-overview">
+                  <section className="v2-overview-hero">
+                    <div><span className="v2-overview-kicker">WORKSPACE INTELLIGENCE</span>
+                      <h2>Semua yang penting, dalam satu tempat.</h2>
+                      <p>Mulai dari data Anda, temukan pola, dan ubah hasil analisis menjadi keputusan.</p>
+                      <div className="v2-overview-actions">
+                        <button onClick={() => goTo("projects")}><Plus size={16} /> Buat proyek</button>
+                        <button onClick={() => goTo("datasets")}>Impor dataset</button>
+                        <button onClick={() => goTo("listening")}>Mulai monitoring</button>
+                      </div>
+                    </div>
+                    <Radar className="v2-overview-radar" size={148} strokeWidth={0.8} aria-hidden="true" />
+                  </section>
+                  <div className="v2-overview-stats" aria-label="Ringkasan proyek">
+                    <article><span>Proyek di workspace</span><strong>{projects.loading ? "?" : projects.data?.length ?? "?"}</strong><small>Proyek yang dapat diakses</small></article>
+                    <article><span>Dataset proyek</span><strong>{datasets.loading ? "?" : datasets.data?.length ?? "?"}</strong><small>Dataset pada proyek terpilih</small></article>
+                    <article><span>Record dataset</span><strong>{selected ? selected.row_count.toLocaleString("id-ID") : "?"}</strong><small>Revisi dataset terpilih, bukan jumlah mention</small></article>
+                    <article><span>Dashboard</span><strong>{boards.loading ? "?" : boards.data?.length ?? "?"}</strong><small>Dashboard pada proyek terpilih</small></article>
+                  </div>
+                  <div className="v2-overview-grid">
+                    <section className="v2-card v2-overview-panel"><div className="v2-panel-heading"><div><h2>Langkah berikutnya</h2><p>Bangun alur analisis sesuai kebutuhan Anda.</p></div></div>
+                      <div className="v2-quick-links">
+                        {[["sources", "Tambah data source", "Hubungkan sumber data"], ["prepare", "Siapkan data", "Bersihkan dan transformasikan"], ["dashboards", "Buat dashboard", "Susun visualisasi Anda"], ["assistant", "Analisis dengan AI", "Gunakan provider yang tersedia"]].map(([target, label, detail]) => (
+                          <button key={target} onClick={() => goTo(target)}><span><strong>{label}</strong><small>{detail}</small></span><ArrowUpRight size={17} aria-hidden="true" /></button>
+                        ))}
+                      </div>
+                    </section>
+                    <section className="v2-card v2-overview-panel"><div className="v2-panel-heading"><div><h2>Aktivitas proyek</h2><p>Dashboard dan eksperimen yang tersimpan.</p></div></div>
+                      {boards.error && <p role="alert">Dashboard: {boards.error}</p>}
+                      {runs.error && <p role="alert">Eksperimen: {runs.error}</p>}
+                      {boards.loading || runs.loading ? <p role="status">Memuat aktivitas...</p> : <>
+                        <h3>Dashboard tersimpan</h3>
+                        {boards.data?.length ? boards.data.slice(0, 3).map((item) => <button className="v2-activity-link" key={item.id} onClick={() => goTo("dashboards", { dashboard: item.id })}>{item.title}<span>Versi {item.version}</span></button>) : <p>Belum ada dashboard pada proyek ini.</p>}
+                        <h3>Eksperimen model</h3>
+                        {runs.data?.length ? runs.data.slice(0, 3).map((run) => <button className="v2-activity-link" key={run.id} onClick={() => goTo("ml")}>{run.kind}<span>{run.status}</span></button>) : <p>Belum ada eksperimen pada proyek ini.</p>}
+                      </>}
+                    </section>
+                  </div>
+                  {selected && <div className="v2-section-intro"><h2>Analisis dataset terpilih</h2><p>Ringkasan di bawah mengikuti revisi dan filter dataset yang aktif.</p></div>}
+                </div>
+              )}
               {["overview", "analytics"].includes(section) && (
                 <>
                   {summary.loading ? (
@@ -833,6 +908,19 @@ export function V2App({
                 </>
               )}
               {section === "projects" && (
+                <>
+                <section className="v2-card v2-project-explorer">
+                  <div className="v2-explorer-heading"><div><h2>Proyek workspace</h2><p>Pilih proyek untuk melanjutkan analisis atau buat proyek baru di bawah.</p></div><span>{projects.loading ? "Memuat proyek..." : projects.error ? "Jumlah tidak tersedia" : `${projects.data?.length ?? 0} proyek`}</span></div>
+                  <label>Cari proyek<input type="search" value={projectFind} onChange={(event) => ProjectFind(event.target.value)} placeholder="Nama proyek" /></label>
+                  <div className="v2-project-list">
+                    {projects.data?.filter((item) => item.name.toLocaleLowerCase().includes(projectFind.toLocaleLowerCase())).map((item) => <article key={item.id}>
+                      <Layers size={20} aria-hidden="true"/><h3>{item.name}</h3><p>Zona waktu: {item.timezone}</p>
+                      <button className="secondary-button" onClick={() => { P(item.id); goTo("datasets", { project: item.id }); }}>Buka dataset</button>
+                    </article>)}
+                    {!projects.loading && !projects.error && !projects.data?.length && <p>Belum ada proyek. Buat proyek pertama di bawah.</p>}
+                    {!!projects.data?.length && !projects.data.some((item) => item.name.toLocaleLowerCase().includes(projectFind.toLocaleLowerCase())) && <p>Proyek tidak ditemukan.</p>}
+                  </div>
+                </section>
                 <div className="v2-grid">
                   <section className="v2-card">
                     <h2>Buat workspace</h2>
@@ -907,9 +995,23 @@ export function V2App({
                     </a>
                   </section>
                 </div>
+                </>
               )}
               {section === "datasets" && (
                 <>
+                  <section className="v2-card v2-dataset-explorer">
+                    <div className="v2-explorer-heading"><div><h2>Dataset workspace</h2><p>Pilih dataset untuk melihat revisi, skema, dan record.</p></div><span>{datasets.loading ? "Memuat dataset..." : datasets.error ? "Jumlah tidak tersedia" : `${datasets.data?.length ?? 0} dataset`}</span></div>
+                    <label>Cari dataset<input type="search" placeholder="Nama dataset" value={datasetFind} onChange={(event) => DatasetFind(event.target.value)} /></label>
+                    <div className="v2-dataset-list">
+                      {datasets.data?.filter((item) => item.name.toLocaleLowerCase().includes(datasetFind.toLocaleLowerCase())).map((item) => (
+                        <button key={item.id} className={item.id === dataset ? "selected" : ""} aria-pressed={item.id === dataset} onClick={() => D(item.id)}>
+                          <Database size={19} aria-hidden="true"/><span><strong>{item.name}</strong><small>v{item.version} ? {item.row_count.toLocaleString("id-ID")} record ? {item.is_synthetic ? "Data sintetis" : "Data pengguna"}</small></span>
+                        </button>
+                      ))}
+                      {!datasets.loading && !datasets.error && !datasets.data?.length && <p>Belum ada dataset di proyek ini. Impor file untuk memulai.</p>}
+                      {!!datasets.data?.length && !datasets.data.some((item) => item.name.toLocaleLowerCase().includes(datasetFind.toLocaleLowerCase())) && <p>Dataset tidak ditemukan.</p>}
+                    </div>
+                  </section>
                   <section className="v2-card">
                     <h2>Impor dataset CSV atau JSON</h2>
                     <p>
@@ -1050,7 +1152,7 @@ export function V2App({
                       {rows.loading && <p role="status">Memuat record...</p>}
                       {rows.data && (
                         <>
-                          <div className="v2-table">
+                          <div className="v2-table v2-data-preview">
                             <table>
                               <thead>
                                 <tr>
@@ -1066,9 +1168,9 @@ export function V2App({
                                     <td>{row.row_number}</td>
                                     {rows.data!.columns.map((c) => (
                                       <td key={c}>
-                                        {typeof row.data[c] === "object"
-                                          ? JSON.stringify(row.data[c])
-                                          : String(row.data[c] ?? "N/A")}
+                                        {String(typeof row.data[c] === "object" ? JSON.stringify(row.data[c]) : row.data[c] ?? "N/A").length > 100 ? (
+                                          <details><summary className="v2-preview-cell">{typeof row.data[c] === "object" ? JSON.stringify(row.data[c]) : String(row.data[c] ?? "N/A")}</summary><div>{typeof row.data[c] === "object" ? JSON.stringify(row.data[c]) : String(row.data[c] ?? "N/A")}</div></details>
+                                        ) : <div>{typeof row.data[c] === "object" ? JSON.stringify(row.data[c]) : String(row.data[c] ?? "N/A")}</div>}
                                       </td>
                                     ))}
                                   </tr>
@@ -1218,6 +1320,22 @@ export function V2App({
                   </section>
                 </div>
               )}
+              {selected && ["datasets", "prepare", "eda", "sentiment", "ml", "visualizations", "dashboards", "insight"].includes(section) && (
+                <section className="v2-workflow-bar" aria-label="Lanjutkan alur analisis">
+                  <div><strong>Lanjutkan analisis</strong><span>Konteks proyek dan dataset tetap dipilih.</span></div>
+                  <div className="v2-workflow-actions">
+                    {(section === "datasets" ? [["prepare", "Bersihkan data"], ["eda", "Analisis data"]] :
+                      section === "prepare" ? [["eda", "Jelajahi data"], ["visualizations", "Buat visualisasi"]] :
+                      section === "eda" ? [["visualizations", "Visualisasi"], ["dashboards", "Dashboard"], ["assistant", "Tanya AI"]] :
+                      section === "sentiment" ? [["datasets", "Lihat record"], ["dashboards", "Dashboard"]] :
+                      section === "ml" ? [["visualizations", "Visualisasi"], ["dashboards", "Dashboard"]] :
+                      section === "visualizations" ? [["dashboards", "Dashboard"], ["assistant", "Tanya AI"]] :
+                      section === "dashboards" ? [["assistant", "Tanya AI"], ["reports", "Laporan"]] : [["datasets", "Lihat dataset"]]).map(([target, label]) => (
+                      <button className="secondary-button" key={target} onClick={() => goTo(target)}>{label}</button>
+                    ))}
+                  </div>
+                </section>
+              )}
               {selected && (
                 <Suspense fallback={<p>Memuat studio...</p>}>
                   {section === "prepare" && (
@@ -1264,6 +1382,7 @@ export function V2App({
                     project={project}
                     admin={identity.application_role === "ADMIN"}
                     global={section === "admin-connectors"}
+                    onOpenDataset={(id) => { D(id); N((value) => value + 1); goTo("sentiment", { dataset: id }); }}
                     onChanged={() => N((n) => n + 1)}
                   />
                 </Suspense>
@@ -1329,12 +1448,13 @@ export function V2App({
               )}
               {section === "sentiment" && selected && (
                 <Suspense fallback={<p>Memuat sentimen...</p>}>
-                  <SocialAnalytics key={`social/${base}/${selected.revision_id}`} base={base} revision={selected.revision_id} columns={selected.columns} />
+                  <SocialAnalytics key={`social/${base}/${selected.revision_id}`} base={base} revision={selected.revision_id} columns={selected.columns} onSentiment={(label) => SocialDrill((old) => ({label, sequence: old.sequence + 1}))} />
                   <SentimentStudio
                     key={`sentiment/${base}/${selected.revision_id}`}
                     base={base}
                     revision={selected.revision_id}
                     columns={selected.columns}
+                    drill={socialDrill}
                     writable={["owner", "analyst"].includes(sentimentAccess.data?.effective_role ?? "")}
                     onChanged={() => N((n) => n + 1)}
                   />

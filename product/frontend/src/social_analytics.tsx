@@ -29,7 +29,7 @@ function ContentTable({title, items}: {title: string; items: Content[]}) {
     {!items.length && <p>Tidak ada record sesuai kategori ini.</p>}</section>;
 }
 
-export function SocialAnalytics({base, revision, columns}: {base: string; revision: string; columns: string[]}) {
+export function SocialAnalytics({base, revision, columns, onSentiment}: {base: string; revision: string; columns: string[]; onSentiment?: (label: string) => void}) {
   const [draft, Draft] = useState(empty), [applied, Applied] = useState(empty);
   const [response, Response] = useState<{key: string; value?: Result; error?: string} | null>(null);
   const key = JSON.stringify([base, revision, applied]);
@@ -48,7 +48,7 @@ export function SocialAnalytics({base, revision, columns}: {base: string; revisi
   }, [key, base, revision, applied]);
   function submit(event: FormEvent) { event.preventDefault(); Applied({...draft}); }
   const common = {tooltip: {trigger: "axis", renderMode: "richText"}, legend: {bottom: 0},
-    aria: {enabled: true}, color: colors, grid: {left: 65, right: 25, top: 25, bottom: 65}};
+    aria: {enabled: true}, toolbox: {feature: {saveAsImage: {title: "Unduh PNG"}}}, color: colors, grid: {left: 65, right: 25, top: 25, bottom: 65}};
   function download() {
     if (!data) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
@@ -74,7 +74,7 @@ export function SocialAnalytics({base, revision, columns}: {base: string; revisi
       {data.comparison && <section className="v2-card"><h3>Perbandingan sentimen antarperiode</h3><ReactECharts option={{...common, xAxis: {type: "category", data: names}, yAxis: {type: "value", minInterval: 1}, series: [{name: "Periode aktif", type: "bar", data: labels.map(key => data.comparison!.current[key])}, {name: "Periode sebelumnya", type: "bar", data: labels.map(key => data.comparison!.previous[key])}]}} style={{height: 320}} notMerge />
         <p>Perubahan NSS: {number(data.comparison.nss_change_percentage_points)} poin persentase. Baseline nol menghasilkan pertumbuhan tidak tersedia.</p>
         <div className="v2-table"><table><thead><tr><th>Sentimen</th><th>Aktif</th><th>Sebelumnya</th></tr></thead><tbody>{labels.map((key, i) => <tr key={key}><th scope="row">{names[i]}</th><td>{data.comparison!.current[key]}</td><td>{data.comparison!.previous[key]}</td></tr>)}</tbody></table></div></section>}
-      {data.trend.length > 0 && <section className="v2-card"><h3>Tren sentimen periode aktif</h3><ReactECharts option={{...common, xAxis: {type: "time"}, yAxis: {type: "value", minInterval: 1}, series: labels.map((key, i) => ({name: names[i], type: "line", showSymbol: true, data: data.trend.map(row => [row.date + "T00:00:00", row[key]])}))}} style={{height: 340}} notMerge /><p>Hanya tanggal dengan record ditampilkan; kelengkapan pengambilan sumber tidak diketahui.</p></section>}
+      {data.trend.length > 0 && <section className="v2-card"><h3>Tren sentimen periode aktif</h3><ReactECharts option={{...common, xAxis: {type: "time"}, yAxis: {type: "value", minInterval: 1}, series: labels.map((key, i) => ({name: names[i], type: "line", showSymbol: true, data: data.trend.map(row => [row.date + "T00:00:00", row[key]])}))}} style={{height: 340}} notMerge onEvents={{click: (event: {seriesName?: string}) => { const index = names.indexOf(event.seriesName ?? ""); if (index >= 0 && index < 3 && columns.includes("sentiment")) onSentiment?.(labels[index]); }}} /><p>Hanya tanggal dengan record ditampilkan; kelengkapan pengambilan sumber tidak diketahui. Klik seri positif, negatif, atau netral untuk membuka record dengan label yang sama (seluruh tanggal pada revisi). Unknown dapat mencakup nilai kosong sehingga tidak tersedia sebagai drill-down label.</p></section>}
       {Object.entries(data.groups).map(([field, group]) => <section className="v2-card" key={field}><h3>{field === "entity" ? "Share of voice entitas" : `Sentimen per ${field}`}</h3>
         {field === "entity" && <p>Sentimen entitas hanya memakai assessment entity_sentiment eksplisit. Label posting tidak disalin; assessment kosong dihitung unknown.</p>}
         <p>{group.labelled_records} record berlabel; {group.missing_or_unsupported_label_records} label hilang/tidak didukung. Grafik menampilkan maksimal 20 kelompok; tabel maksimal 100. Share memakai seluruh record berlabel.{group.truncated ? " Tabel dibatasi 100 kelompok." : ""}</p>

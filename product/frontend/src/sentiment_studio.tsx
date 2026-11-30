@@ -10,12 +10,14 @@ export function SentimentStudio({
   revision,
   columns,
   writable,
+  drill,
   onChanged,
 }: {
   base: string;
   revision: string;
   columns: string[];
   writable: boolean;
+  drill?: {label: string; sequence: number};
   onChanged: () => void;
 }) {
   const [column, C] = useState("text"),
@@ -33,6 +35,12 @@ export function SentimentStudio({
       label: string;
       reason: string;
     } | null>(null);
+  useEffect(() => {
+    if (!drill?.sequence) return;
+    S(drill.label);
+    P(1);
+    document.getElementById("mention-records")?.scrollIntoView({behavior: "smooth", block: "start"});
+  }, [drill]);
   const recordKey = JSON.stringify([base, revision, page, query, label, nonce]);
   const data = response?.key === recordKey ? response.value : null;
   useEffect(() => {
@@ -140,7 +148,7 @@ export function SentimentStudio({
         {notice && <p role="status">{notice}</p>}
       </section>
       <section className="v2-card">
-        <h2>Mentions & sentiment table</h2>
+        <h2 id="mention-records" tabIndex={-1}>Mentions & sentiment table</h2>
         <div className="v2-selectors">
           <label>
             Cari konten mention

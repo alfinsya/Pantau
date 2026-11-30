@@ -871,6 +871,8 @@ test("Tampilan workspace responsif dan navigasi mobile", async ({ page }) => {
       await expect(page.locator(".v2-sidebar.open")).toHaveCount(0);
       await page.getByRole("button", {name: "Buka navigasi"}).click();
     }
+    const socialGroup = page.locator(".v2-sidebar").getByRole("button", {name: "Social intelligence", exact: true});
+    if (await socialGroup.getAttribute("aria-expanded") === "false") await socialGroup.click();
     await page.locator(".v2-sidebar").getByRole("button", {name: "Social Listening", exact: true}).click();
     await expect(page.getByRole("heading", {name: "Social Listening & Data Sources"})).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
@@ -880,4 +882,88 @@ test("Tampilan workspace responsif dan navigasi mobile", async ({ page }) => {
   await expect(page.locator(".v2-app.dark")).toBeVisible();
   await page.screenshot({path: "../.local/rc-evidence/ux-listening-dark-390.png", fullPage: true});
   expect(errors).toEqual([]);
+});
+
+test("Redesign: alur dataset, sumber, analisis, AI dan tiga viewport TEST_ONLY", async ({ page }) => {
+  const headers = { Origin: "http://127.0.0.1:5174" };
+  let login = await page.request.post("/v1/auth/login", {headers, data: {identifier: "alfin-admin", password: updated}});
+  if (login.status() !== 200) {
+    login = await page.request.post("/v1/auth/login", {headers, data: {identifier: "alfin-admin", password: initial}});
+    expect(login.status()).toBe(200);
+    expect((await page.request.post("/v1/auth/change-password", {headers, data: {current_password: initial, new_password: updated}})).status()).toBe(200);
+    login = await page.request.post("/v1/auth/login", {headers, data: {identifier: "alfin-admin", password: updated}});
+  }
+  expect(login.status()).toBe(200);
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({width, height: 900});
+    await page.goto("/app/v2/datasets");
+    await expect(page.getByRole("heading", {name: "Dataset workspace"})).toBeVisible();
+    await expect(page.getByLabel("Dataset V2")).toHaveValue(/.+/);
+    await page.getByLabel("Cari dataset").fill("tidak ada dataset xyz");
+    await expect(page.getByText("Dataset tidak ditemukan.")).toBeVisible();
+    await page.getByLabel("Cari dataset").clear();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+    await page.screenshot({path: `../.local/rc-evidence/redesign-dataset-${width}.png`, fullPage: true});
+  }
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.getByRole("button", {name: "Analisis data", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Exploratory Data Analysis", exact: true}).first()).toBeVisible();
+  await page.getByRole("button", {name: "Visualisasi", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Visualization Studio", exact: true}).first()).toBeVisible();
+  await expect(page.getByLabel("Jenis visualisasi")).toBeVisible();
+  await page.screenshot({path: "../.local/rc-evidence/redesign-visualization-1440.png", fullPage: true});
+  await page.getByRole("button", {name: "Tanya AI", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "AI Data Analyst & Insight Builder"})).toBeVisible();
+  await page.getByRole("button", {name: "Ringkas pola utama dalam dataset ini"}).click();
+  await expect(page.getByLabel("Tujuan atau revisi analisis")).toHaveValue("Ringkas pola utama dalam dataset ini");
+  await page.screenshot({path: "../.local/rc-evidence/redesign-ai-1440.png", fullPage: true});
+  for (const route of ["overview", "projects", "sources", "listening", "sentiment", "prepare", "pipelines", "eda", "geography", "visualizations", "scenarios", "ml", "assistant", "insight", "dashboards", "reports", "alerts", "profile", "admin-system", "admin-users", "admin-ai"]) {
+    await page.goto(`/app/v2/${route}`);
+    await expect(page.locator(".v2-content h1")).toBeVisible();
+    await expect(page.locator(".v2-content")).not.toContainText("403 — akses Admin diperlukan.");
+  }
+  expect(errors).toEqual([]);
+});
+
+test("Sidebar: hover, keyboard dan layar sentuh membuka kelompok", async ({page, browser}) => {
+  test.setTimeout(240000);
+  const headers = {Origin: "http://127.0.0.1:5174"};
+  const login = await page.request.post("/v1/auth/login", {headers, timeout: 60000, data: {identifier: "alfin-admin", password: initial}});
+  expect(login.status()).toBe(200);
+  expect((await page.request.post("/v1/auth/change-password", {headers, timeout: 60000, data: {current_password: initial, new_password: updated}})).status()).toBe(200);
+  expect((await page.request.post("/v1/auth/login", {headers, timeout: 60000, data: {identifier: "alfin-admin", password: updated}})).status()).toBe(200);
+  await page.goto("/app/v2/overview");
+  const sidebar = page.locator(".v2-sidebar");
+  const ai = sidebar.getByRole("button", {name: "AI intelligence", exact: true});
+  await expect(ai).toHaveAttribute("aria-expanded", "false");
+  await expect(ai.locator("svg.lucide-chevron-down")).toHaveCount(0);
+  await ai.hover();
+  await expect(ai).toHaveAttribute("aria-expanded", "true");
+  await expect(sidebar.getByRole("button", {name: "AI Assistant", exact: true})).toBeVisible();
+  await expect(sidebar.getByRole("button", {name: "AI Insights", exact: true})).toBeVisible();
+  await page.screenshot({path: "../.local/rc-evidence/sidebar-desktop.png"});
+  await sidebar.getByRole("button", {name: "AI Assistant", exact: true}).click();
+  await expect(page).toHaveURL(/\/app\/v2\/assistant/);
+  await page.mouse.move(500, 15);
+  await expect(ai).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Tab");
+  await ai.focus();
+  await expect(ai).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(ai).toHaveAttribute("aria-expanded", "false");
+  const mobile = await browser.newContext({baseURL: "http://127.0.0.1:5174", viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+  const touch = await mobile.newPage();
+  expect((await touch.request.post("/v1/auth/login", {headers, timeout: 60000, data: {identifier: "alfin-admin", password: updated}})).status()).toBe(200);
+  await touch.goto("/app/v2/overview");
+  await touch.getByRole("button", {name: "Buka navigasi"}).tap();
+  const mobileSidebar = touch.locator(".v2-sidebar.open");
+  const mobileAI = mobileSidebar.getByRole("button", {name: "AI intelligence", exact: true});
+  await mobileAI.tap();
+  await expect(mobileAI).toHaveAttribute("aria-expanded", "true");
+  await touch.screenshot({path: "../.local/rc-evidence/sidebar-mobile.png"});
+  await mobileSidebar.getByRole("button", {name: "AI Assistant", exact: true}).tap();
+  await expect(touch).toHaveURL(/\/app\/v2\/assistant/);
+  await mobile.close();
 });

@@ -208,6 +208,12 @@ export function AnalystAssistant({
         {!models.length && (
           <p>NOT CONFIGURED — Admin perlu mengaktifkan AI provider.</p>
         )}
+        <div className="v2-ai-suggestions" aria-label="Contoh pertanyaan">
+          <span>Mulai dengan pertanyaan</span>
+          {["Ringkas pola utama dalam dataset ini", "Apa anomali yang dapat diperiksa?", "Rekomendasikan visualisasi yang sesuai"].map((prompt) => (
+            <button type="button" className="secondary-button" key={prompt} onClick={() => Q(prompt)}>{prompt}</button>
+          ))}
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
