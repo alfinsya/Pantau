@@ -1,0 +1,142 @@
+name: pantau-v2
+services:
+  db:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [database:/var/lib/postgresql]
+    networks: [private]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 1g
+  initialize:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.backend
+    entrypoint: [python, /app/product/deployment/initialize.py]
+    environment: &configuration
+      APP_ENV: production
+      PRODUCTION_HOST: ${PANTAU_DOMAIN:?Set an authorized domain}
+      FRONTEND_ORIGIN: https://${PANTAU_DOMAIN}
+      PANTAU_DB_HOST: db
+      PANTAU_DB_NAME: pantau
+      PANTAU_AI_ALLOWED_HOSTS: ${PANTAU_AI_ALLOWED_HOSTS:-api-modelhub.aiplayground.id,api.openai.com}
+      PANTAU_SOURCE_ALLOWED_HOSTS: ${PANTAU_SOURCE_ALLOWED_HOSTS:-www.googleapis.com,api.x.com,graph.facebook.com,graph.threads.com,open.tiktokapis.com,news.google.com,hn.algolia.com}
+    secrets: [postgres_password, database_admin_password, database_app_password, database_worker_password]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [private]
+    restart: "no"
+  migrate:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.backend
+    environment:
+      <<: *configuration
+      PANTAU_PROCESS_ROLE: operator
+    secrets: [database_admin_password, database_app_password, database_worker_password, session_secret, credential_secret]
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      initialize: {condition: service_completed_successfully}
+    networks: [private]
+    restart: "no"
+  api:
+    init: true
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.backend
+    environment:
+      <<: *configuration
+      PANTAU_PROCESS_ROLE: api
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+    secrets: [database_app_password, session_secret, credential_secret]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [private, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 1
+    healthcheck:
+      test: [CMD, python, /app/product/deployment/healthcheck.py]
+      interval: 20s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+  worker:
+    init: true
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.backend
+    environment:
+      <<: *configuration
+      PANTAU_PROCESS_ROLE: worker
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+    secrets: [database_worker_password, session_secret, credential_secret]
+    volumes: [../.local/models:/app/product/.local/models:ro]
+    command: [python, -m, pantau.worker]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [private, egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:size=128m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 3g
+    cpus: 2
+    healthcheck:
+      test: [CMD, python, /app/product/deployment/healthcheck.py, worker]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+  web:
+    init: true
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.web
+    environment:
+      PANTAU_DOMAIN: ${PANTAU_DOMAIN}
+    ports: ["80:8080", "443:8443", "443:8443/udp"]
+    volumes: [caddy_data:/data, caddy_config:/config]
+    networks:
+      private: {ipv4_address: 10.77.24.10}
+      egress: {}
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp:size=32m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+secrets:
+  postgres_password: {file: ../.deployment/secrets/postgres_password}
+  database_admin_password: {file: ../.deployment/secrets/database_admin_password}
+  database_app_password: {file: ../.deployment/secrets/database_app_password}
+  database_worker_password: {file: ../.deployment/secrets/database_worker_password}
+  session_secret: {file: ../.deployment/secrets/session_secret}
+  credential_secret: {file: ../.deployment/secrets/credential_secret}
+networks:
+  private:
+    internal: true
+    ipam:
+      config: [{subnet: 10.77.24.0/24}]
+  egress: {}
+volumes:
+  database: {}
+  caddy_data: {}
+  caddy_config: {}

@@ -1,0 +1,71 @@
+﻿import {test,expect} from '@playwright/test'
+const origin={Origin:'http://127.0.0.1:5174'}
+test('TEST_ONLY analytics uses pinned real snapshot and keeps unknown separate',async({page})=>{
+ test.setTimeout(90000)
+ await page.request.post('/v1/dev/session',{headers:origin,data:{access_code:'TEST_ONLY_BROWSER_ACCESS_owner'}})
+ const w=await (await page.request.post('/v1/workspaces',{headers:origin,data:{name:'TEST_ONLY Sentiment'}})).json() as {id:string}
+ const p=await (await page.request.post('/v1/projects',{headers:origin,data:{workspace_id:w.id,name:'TEST_ONLY Sentiment'}})).json() as {id:string}
+ const s=await (await page.request.post(`/v1/projects/${p.id}/sources`,{headers:origin,data:{name:'TEST_ONLY CSV',provider:'TEST_ONLY'}})).json() as {id:string}
+ const b=await (await page.request.post(`/v1/projects/${p.id}/brands`,{headers:origin,data:{name:'TEST_ONLY'}})).json() as {id:string}
+ const imported=await page.request.post(`/v1/projects/${p.id}/imports`,{headers:{...origin,'Idempotency-Key':'TEST_ONLY_'+crypto.randomUUID()},multipart:{source_id:s.id,schema_version:'1',file:{name:'TEST_ONLY.csv',mimeType:'text/csv',buffer:Buffer.from('text,published_at,external_id,sentiment\nTEST_ONLY positive,2026-01-01T00:00:00Z,TEST_ONLY_1,positive\nTEST_ONLY negative,2026-01-01T01:00:00Z,TEST_ONLY_2,negative\nTEST_ONLY pending,2026-01-01T02:00:00Z,TEST_ONLY_3,\n')}}})
+ expect(imported.status()).toBe(202);const job=await imported.json() as {job_id:string}
+ await expect.poll(async()=>{const r=await page.request.get('/v1/jobs/'+job.job_id);return (await r.json() as {status:string}).status},{timeout:25000}).toBe('succeeded')
+ const created=await page.request.post(`/v1/projects/${p.id}/snapshots`,{headers:{...origin,'Idempotency-Key':'TEST_ONLY_'+crypto.randomUUID()},data:{start_date:'2026-01-01',end_date:'2026-01-01',timezone:'Asia/Jakarta',brand_ids:[b.id],block_types:['overview','trend','sentiment','sources']}})
+ expect(created.status()).toBe(202);const snap=await created.json() as {snapshot_id:string}
+ await expect.poll(async()=>{const r=await page.request.get(`/v1/snapshots/${snap.snapshot_id}`);return (await r.json() as {build_status:string}).build_status},{timeout:25000}).toBe('complete')
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message))
+ await page.goto(`/app/projects/${p.id}/sentiment?workspace=${w.id}`)
+ await expect(page.getByText(/seluruh data di halaman ini adalah dummy/)).toBeVisible()
+ await page.getByRole('button',{name:'Data snapshot'}).click()
+ await expect(page.getByText('Analisis berdasarkan snapshot tersimpan')).toBeVisible()
+ await expect(page.locator('.real-kpis article').filter({hasText:'Total mention'}).locator('strong')).toHaveText('3')
+ await expect(page.locator('.real-kpis article').filter({hasText:'Belum dianalisis'}).locator('strong')).toHaveText('1')
+ await expect(page.locator('.real-kpis article').filter({hasText:'Net sentiment score'}).locator('strong')).toHaveText('0')
+ await expect(page.getByRole('heading',{name:'Tren sentimen'})).toBeVisible()
+ await page.getByRole('tab',{name:'Analisis platform'}).click();await expect(page.getByRole('heading',{name:'Mention per sumber'})).toBeVisible()
+ await page.getByRole('tab',{name:'Mention Explorer'}).click();await expect(page.getByText('TEST_ONLY positive')).toBeVisible()
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ await page.screenshot({path:'../.local/rc-evidence/sentiment-real-test-only-mobile.png',fullPage:true})
+ await page.setViewportSize({width:1440,height:900});await page.getByRole('tab',{name:'Ringkasan sentimen'}).click()
+ await page.screenshot({path:'../.local/rc-evidence/sentiment-real-test-only-desktop.png',fullPage:true})
+ expect(errors).toEqual([])
+})
+
+test('demo tersedia tanpa proyek',async({page})=>{
+ await page.request.post('/v1/dev/session',{headers:origin,data:{access_code:'TEST_ONLY_BROWSER_ACCESS_owner'}})
+ await page.goto('/app/sentiment')
+ await expect(page.getByText(/seluruh data di halaman ini adalah dummy/)).toBeVisible()
+ await expect(page.getByRole('heading',{name:'Tren sentimen'})).toBeVisible()
+ await page.getByLabel('Platform',{exact:true}).selectOption('TikTok')
+ await expect(page.locator('.demo-metrics article').first().locator('strong')).not.toHaveText('0')
+})
+
+test('21 visualisasi demo, filter, tabel dan mobile',async({page})=>{
+ await page.request.post('/v1/dev/session',{headers:origin,data:{access_code:'TEST_ONLY_BROWSER_ACCESS_owner'}})
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message))
+ await page.goto('/app/sentiment')
+ await expect(page.getByText(/seluruh data di halaman ini adalah dummy/)).toBeVisible()
+ await expect(page.getByRole('heading',{name:'Tren sentimen'})).toBeVisible()
+ await expect(page.getByRole('heading',{name:'Distribusi sentimen'})).toBeVisible()
+ await expect(page.getByRole('heading',{name:'Net sentiment score'})).toBeVisible()
+ await expect(page.getByRole('heading',{name:'Volume mention'})).toBeVisible()
+ await page.screenshot({path:'../.local/rc-evidence/sentiment-demo-dashboard.png',fullPage:true})
+ await page.getByRole('tab',{name:'Platform',exact:true}).click()
+ for(const heading of ['Jumlah mention per platform','Komposisi sentimen per platform','Distribusi platform','Perbandingan periode','Volume dan sentiment score']) await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
+ await page.getByRole('tab',{name:'Topik',exact:true}).click()
+ for(const heading of ['Ranking topik','Distribusi topik','Word cloud','Aspek brand']) await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
+ await expect(page.locator('.demo-card').filter({hasText:'Word cloud'}).locator('canvas')).toBeVisible()
+ await page.getByRole('tab',{name:'Analisis lanjutan'}).click()
+ for(const heading of ['Control chart sentimen negatif','Engagement vs sentiment score','Aktivitas per hari dan jam','Pipeline mention']) await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
+ await page.getByRole('tab',{name:'Mention',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Daftar percakapan'})).toBeVisible()
+ await expect(page.locator('.demo-table-scroll tbody tr')).toHaveCount(10)
+ await page.getByLabel('Platform',{exact:true}).selectOption('YouTube')
+ await expect(page.locator('.demo-table-scroll tbody tr').first()).toContainText('YouTube')
+ await page.getByLabel('Cari mention').fill('mengandungkataujiyangtidakada')
+ await expect(page.locator('.demo-table-scroll tbody tr')).toHaveCount(0)
+ await page.getByRole('button',{name:'Reset',exact:true}).click()
+ await expect(page.locator('.demo-table-scroll tbody tr')).toHaveCount(10)
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+ expect(errors).toEqual([])
+})

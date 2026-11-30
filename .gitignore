@@ -1,0 +1,32 @@
+# Local secrets and configuration
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/.local/
+**/.deployment/
+*.pem
+*.key
+*.p12
+*.pfx
+*.db
+*.sqlite*
+*.dump
+*.backup
+# Dependencies, build output and caches
+**/.venv/
+**/node_modules/
+**/dist/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.egg-info/
+**/test-results/
+**/playwright-report/
+*.pyc
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

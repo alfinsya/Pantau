@@ -1,0 +1,14 @@
+# Optional authenticated SMTP. Create these two private files with real provider values.
+# Do not pass SMTP credentials as command arguments or commit them.
+services:
+  api:
+    secrets:
+      - smtp_username
+      - smtp_password
+  worker:
+    secrets:
+      - smtp_username
+      - smtp_password
+secrets:
+  smtp_username: {file: ../.deployment/secrets/smtp_username}
+  smtp_password: {file: ../.deployment/secrets/smtp_password}

@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.local
+.deployment
+backend/.venv
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/test-results
+**/playwright-report
+**/*.log
+**/*.dump
+**/*.pyc
+.git

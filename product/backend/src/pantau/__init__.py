@@ -1,0 +1,1 @@
+"""Platform analitik lokal Pantau."""

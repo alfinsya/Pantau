@@ -1,0 +1,17 @@
+# TEST_ONLY: no public interface; isolated project namespace/volumes required by verifier.
+services:
+  migrate:
+    image: pantau-v2-api:latest
+  initialize:
+    image: pantau-v2-api:latest
+  api:
+    image: pantau-v2-api:latest
+  worker:
+    image: pantau-v2-api:latest
+  web:
+    image: pantau-v2-web:latest
+    environment:
+      PANTAU_TLS_MODE: local_certs
+    ports: !override
+      - "127.0.0.1:80:8080"
+      - "127.0.0.1:443:8443"

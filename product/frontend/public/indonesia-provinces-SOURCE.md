@@ -1,0 +1,3 @@
+﻿# Sumber peta Indonesia
+
+`indonesia-provinces.geojson` diturunkan dari `provinsi.geojson` di https://github.com/AlfianAliM/Indonesia-GeoJSON (blob sumber 9170f766bc69e48035880b853fee0e9ea9d6e7db). Repositori sumber menyatakan lisensi MIT dan menyebut Laravel Nusa sebagai asal data. File disederhanakan dengan mapshaper `-simplify 5% keep-shapes` dan presisi 0.0001 derajat untuk tampilan. Versi ini berisi 38 fitur; proses simplifikasi melaporkan 161 persimpangan yang tidak berhasil diperbaiki, sehingga geometri hanya untuk ilustrasi dashboard, bukan batas administratif resmi atau pengukuran geografis. Data sentimen dan lokasi aplikasi sepenuhnya dummy.

@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /build
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend ./
+RUN npm run build
+FROM caddy:2-alpine
+COPY --from=frontend /build/dist /srv
+COPY deployment/Caddyfile /etc/caddy/Caddyfile
+RUN addgroup -g 10001 pantau && adduser -D -u 10001 -G pantau pantau && chown -R pantau:pantau /data /config /srv
+USER pantau
